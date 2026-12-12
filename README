@@ -1,41 +1,24 @@
-This README file contains information on the contents of the meta-walnutpi layer.
+meta-walnutpi
+=============
 
-Please see the corresponding sections below for details.
+Yocto/OpenEmbedded BSP layer for WalnutPi ZeroW (Allwinner H618).
 
-Dependencies
-============
+Supported machine
+-----------------
 
-  URI: <first dependency>
-  branch: <branch name>
+- MACHINE = walnutpi-zerow
 
-  URI: <second dependency>
-  branch: <branch name>
+The layer provides:
 
-  .
-  .
-  .
+- Official WalnutPi Linux 6.1.31 kernel recipe
+- U-Boot 2024.01 and boot script
+- Trusted Firmware-A integration
+- WalnutPi firmware package
+- WIC SD-card image layout
 
-Patches
-=======
+Usage
+-----
 
-Please submit any patches against the meta-walnutpi layer to the xxxx mailing list (xxxx@zzzz.org)
-and cc: the maintainer:
+Enable the machine fragment:
 
-Maintainer: XXX YYYYYY <xxx.yyyyyy@zzzzz.com>
-
-Table of Contents
-=================
-
-  I. Adding the meta-walnutpi layer to your build
- II. Misc
-
-
-I. Adding the meta-walnutpi layer to your build
-=================================================
-
-Run 'bitbake-layers add-layer meta-walnutpi'
-
-II. Misc
-========
-
---- replace with specific information about the meta-walnutpi layer ---
+  OE_FRAGMENTS += "meta-walnutpi/walnutpi/machine"

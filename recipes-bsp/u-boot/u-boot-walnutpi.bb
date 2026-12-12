@@ -9,6 +9,8 @@ LIC_FILES_CHKSUM = "file://Licenses/README;md5=2ca5f2c35c8cc335f0a19756634782f1"
 SRC_URI = "git://github.com/walnutpi/u-boot.git;protocol=https;branch=v2024.01"
 
 SRC_URI += "file://0001-pylibfdt-fix-swig-4.3.patch"
+SRC_URI += "file://boot.cmd"
+SRC_URI += "file://config.txt"
 
 SRCREV = "ec694f137d8234fbd5c1ff6a99cecb252a7f418a"
 
@@ -23,6 +25,7 @@ DEPENDS += " \
     dtc-native \
     swig-native \
     python3-setuptools-native \
+    u-boot-tools-native \
     trusted-firmware-a \
 "
 
@@ -73,6 +76,9 @@ do_compile() {
         "BL31=${BL31}" \
         "PLATFORM_LIBGCC=-L${LIBGCC_DIR} -lgcc" \
         all
+
+    uboot-mkimage -C none -A arm64 -T script \
+        -d ${UNPACKDIR}/boot.cmd ${B}/boot.scr
 }
 
 do_install() {
@@ -81,6 +87,9 @@ do_install() {
     install -m 0644 \
         ${B}/${UBOOT_WALNUTPI_IMAGE} \
         ${D}/boot/${UBOOT_WALNUTPI_IMAGE}
+
+    install -m 0644 ${B}/boot.scr ${D}/boot/boot.scr
+    install -m 0644 ${UNPACKDIR}/config.txt ${D}/boot/config.txt
 }
 
 do_deploy() {
@@ -89,6 +98,9 @@ do_deploy() {
     install -m 0644 \
         ${B}/${UBOOT_WALNUTPI_IMAGE} \
         ${DEPLOYDIR}/${UBOOT_WALNUTPI_IMAGE}
+
+    install -m 0644 ${B}/boot.scr ${DEPLOYDIR}/boot.scr
+    install -m 0644 ${UNPACKDIR}/config.txt ${DEPLOYDIR}/config.txt
 }
 
 addtask deploy after do_compile before do_build

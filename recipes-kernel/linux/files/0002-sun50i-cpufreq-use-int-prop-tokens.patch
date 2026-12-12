@@ -1,0 +1,15 @@
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Subject: [PATCH] cpufreq: sun50i: use int prop-name tokens
+
+The OPP API returns an integer token, not struct opp_table pointers.
+Store and release the tokens using the API-provided type.
+
+Upstream-Status: Inappropriate [vendor kernel API integration]
+
+Signed-off-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+--- a/drivers/cpufreq/sun50i-cpufreq-nvmem.c
++++ b/drivers/cpufreq/sun50i-cpufreq-nvmem.c
+@@ -114,1 +114,1 @@
+-	struct opp_table **opp_tables;
++	int *opp_tables;

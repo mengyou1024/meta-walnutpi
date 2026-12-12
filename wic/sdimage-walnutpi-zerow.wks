@@ -1,18 +1,18 @@
-# WalnutPi SD Card Image
-# Allwinner H616/H618
+# WalnutPi ZeroW SD Card Image
+# Allwinner H618, no eMMC
 #
 # SD Card Layout:
 #
 # 0       - 8 KiB       Reserved
 # 8 KiB   -             U-Boot SPL + U-Boot
 # 1 MiB   -             Partition 1 (FAT32)
+#                         Image
 #                         boot.scr
 #                         config.txt
-#                         Image
-#                         *.dtb
+#                         sun50i-h616-walnutpi-1b.dtb
 # 2       -             Partition 2 (EXT4)
 #                         Root filesystem
-# WalnutPi H616/H618 SD Card Layout
+# WalnutPi ZeroW SD Card Layout
 
 bootloader --ptable msdos
 
@@ -20,8 +20,7 @@ bootloader --ptable msdos
 part u-boot --source rawcopy --sourceparams="file=u-boot-sunxi-with-spl.bin" --ondisk mmcblk --no-table --offset 8K
 
 # FAT32 Boot Partition，从 1 MiB 开始
-# part /boot --source bootimg-partition --ondisk mmcblk --fstype=vfat --label boot --active --align 1024 --size 256
-part /boot --ondisk mmcblk --fstype=vfat --label boot --active --align 1024 --size 256
+part /boot --source bootimg-partition --ondisk mmcblk --fstype=vfat --label boot --active --align 1024 --size 256
 
 # EXT4 Root Filesystem
 part / --source rootfs --ondisk mmcblk --fstype=ext4 --label rootfs --align 1024

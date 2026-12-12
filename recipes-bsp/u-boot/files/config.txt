@@ -1,0 +1,5 @@
+fdtfile=sun50i-h616-walnutpi-1b
+rootfstype=ext4
+console_uart=uart0
+display_bootinfo=enable
+printk_level=3
