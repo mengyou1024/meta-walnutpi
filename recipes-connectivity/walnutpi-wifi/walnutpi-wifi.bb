@@ -20,7 +20,7 @@ inherit systemd deploy
 SYSTEMD_SERVICE:${PN} = "walnutpi-wifi.timer"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
-RDEPENDS:${PN} = "wpa-supplicant wpa-supplicant-cli hostapd dnsmasq iw iproute2-ip"
+RDEPENDS:${PN} = "wpa-supplicant wpa-supplicant-cli hostapd dnsmasq iw iproute2-ip walnutpi-firmware"
 
 do_install() {
     install -d ${D}${sbindir}
