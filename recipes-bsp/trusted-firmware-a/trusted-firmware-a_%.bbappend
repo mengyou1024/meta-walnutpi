@@ -1,0 +1,1 @@
+TFA_PLATFORM = "sun50i_h616"
