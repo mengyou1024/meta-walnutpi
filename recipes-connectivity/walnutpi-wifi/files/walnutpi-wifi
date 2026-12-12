@@ -1,0 +1,278 @@
+#!/bin/sh
+#
+# WalnutPi ZeroW WiFi 开机自动配置
+#
+# 每次启动都读取 FAT32 boot 分区下的 wifi.conf：
+#   - 文件存在且包含 SSID -> 以客户端身份连接该无线网络
+#   - 文件不存在 / 无效     -> 开启热点，方便随时连上去修改配置
+#
+set -u
+
+IFACE="wlan0"
+BOOT_MNT="/run/walnutpi-wifi/boot"
+STATE_DIR="/run/walnutpi-wifi"
+WPA_CONF="$STATE_DIR/wpa_supplicant.conf"
+HOSTAPD_CONF="$STATE_DIR/hostapd.conf"
+DNSMASQ_CONF="$STATE_DIR/dnsmasq.conf"
+
+AP_IP="192.168.4.1"
+AP_DHCP_START="192.168.4.10"
+AP_DHCP_END="192.168.4.100"
+AP_DEFAULT_PSK="12345678"
+
+log() {
+	echo "walnutpi-wifi: $*"
+}
+
+# 去掉行尾 CR、两端空白和成对引号
+normalize() {
+	printf '%s' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+		-e 's/^"//' -e 's/"$//'
+}
+
+# 转义 wpa_supplicant / hostapd 配置里的特殊字符
+escape_conf() {
+	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+stop_pidfile() {
+	[ -f "$1" ] || return 0
+	pid=$(cat "$1" 2>/dev/null)
+	[ -n "$pid" ] && kill "$pid" 2>/dev/null
+	rm -f "$1"
+}
+
+stop_all() {
+	stop_pidfile "$STATE_DIR/dnsmasq.pid"
+	stop_pidfile "$STATE_DIR/hostapd.pid"
+	stop_pidfile "$STATE_DIR/udhcpc.pid"
+	stop_pidfile "$STATE_DIR/wpa_supplicant.pid"
+	# 清掉其它途径拉起的同名进程，避免抢占 wlan0
+	killall wpa_supplicant hostapd 2>/dev/null
+}
+
+wait_interface() {
+	i=0
+	while [ "$i" -lt 60 ]; do
+		[ -e "/sys/class/net/$IFACE" ] && return 0
+		i=$((i + 1))
+		sleep 1
+	done
+	return 1
+}
+
+mount_boot() {
+	mkdir -p "$BOOT_MNT"
+	for dev in /dev/mmcblk0p1 /dev/mmcblk1p1 /dev/mmcblk2p1; do
+		[ -b "$dev" ] || continue
+		if mount -o ro "$dev" "$BOOT_MNT" 2>/dev/null ||
+			mount -t vfat -o ro "$dev" "$BOOT_MNT" 2>/dev/null; then
+			log "boot partition $dev mounted read-only"
+			return 0
+		fi
+	done
+	log "WARN: no FAT32 boot partition mounted, assuming no WiFi config"
+	return 1
+}
+
+# 解析 boot 分区上的 wifi.conf，成功（有 SSID）返回 0
+parse_conf() {
+	SSID=""
+	PSK=""
+	COUNTRY="CN"
+	HIDDEN="0"
+	AP_SSID=""
+	AP_PSK=""
+
+	[ -f "$BOOT_MNT/wifi.conf" ] || return 1
+
+	# 去掉 Windows 记事本可能写入的 UTF-8 BOM（busybox 的 sed 不认 \x 转义）
+	if [ "$(head -c 3 "$BOOT_MNT/wifi.conf" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
+		tail -c +4 "$BOOT_MNT/wifi.conf" > "$STATE_DIR/wifi.conf"
+	else
+		cat "$BOOT_MNT/wifi.conf" > "$STATE_DIR/wifi.conf"
+	fi
+
+	line=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		line=$(normalize "$line")
+		case "$line" in
+			''|'#'*)
+				continue
+				;;
+			*=*)
+				;;
+			*)
+				log "ignore malformed line: $line"
+				continue
+				;;
+		esac
+
+		key=$(normalize "${line%%=*}" | tr 'a-z' 'A-Z')
+		val=$(normalize "${line#*=}")
+		case "$key" in
+			SSID) SSID="$val" ;;
+			PSK|PASSWORD) PSK="$val" ;;
+			COUNTRY) COUNTRY="$val" ;;
+			HIDDEN) HIDDEN="$val" ;;
+			AP_SSID) AP_SSID="$val" ;;
+			AP_PSK) AP_PSK="$val" ;;
+			*) log "ignore unknown key '$key'" ;;
+		esac
+	done < "$STATE_DIR/wifi.conf"
+
+	case "$(printf '%s' "$HIDDEN" | tr 'A-Z' 'a-z')" in
+		1|true|yes|on) HIDDEN="1" ;;
+		*) HIDDEN="0" ;;
+	esac
+
+	[ -n "$SSID" ]
+}
+
+start_station() {
+	log "found WiFi config, connecting to '$SSID' ..."
+
+	{
+		echo "ctrl_interface=$STATE_DIR/wpa_supplicant"
+		echo "update_config=0"
+		[ -n "$COUNTRY" ] && echo "country=$COUNTRY"
+		echo "network={"
+		echo "	ssid=\"$(escape_conf "$SSID")\""
+		if [ -n "$PSK" ]; then
+			echo "	psk=\"$(escape_conf "$PSK")\""
+		else
+			echo "	key_mgmt=NONE"
+		fi
+		[ "$HIDDEN" = "1" ] && echo "	scan_ssid=1"
+		echo "}"
+	} > "$WPA_CONF"
+
+	ip link set "$IFACE" down 2>/dev/null
+	iw dev "$IFACE" set type managed 2>/dev/null
+	ip addr flush dev "$IFACE" 2>/dev/null
+	ip link set "$IFACE" up
+
+	wpa_supplicant -B -D nl80211 -i "$IFACE" -c "$WPA_CONF" \
+		-P "$STATE_DIR/wpa_supplicant.pid" >> "$STATE_DIR/wpa_supplicant.log" 2>&1
+	if [ $? -ne 0 ]; then
+		log "ERROR: wpa_supplicant failed to start"
+		return 1
+	fi
+
+	i=0
+	while [ "$i" -lt 30 ]; do
+		if wpa_cli -p "$STATE_DIR/wpa_supplicant" -i "$IFACE" status 2>/dev/null |
+			grep -q "wpa_state=COMPLETED"; then
+			log "associated with '$SSID', requesting DHCP lease"
+			udhcpc -i "$IFACE" -b -p "$STATE_DIR/udhcpc.pid" >> "$STATE_DIR/udhcpc.log" 2>&1
+			return 0
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+
+	log "ERROR: association with '$SSID' timed out"
+	return 1
+}
+
+start_ap() {
+	# 切到热点模式前先把客户端模式的进程收掉
+	stop_pidfile "$STATE_DIR/udhcpc.pid"
+	stop_pidfile "$STATE_DIR/wpa_supplicant.pid"
+	killall wpa_supplicant 2>/dev/null
+
+	mac=$(cat "/sys/class/net/$IFACE/address" 2>/dev/null)
+	suffix=$(printf '%s' "$mac" | tr -d ':' | sed -e 's/.*\(....\)$/\1/' | tr 'a-f' 'A-F')
+	[ -n "$suffix" ] || suffix="0000"
+	[ -n "$AP_SSID" ] || AP_SSID="WalnutPi-$suffix"
+	[ -n "$AP_PSK" ] || AP_PSK="$AP_DEFAULT_PSK"
+
+	{
+		echo "interface=$IFACE"
+		echo "driver=nl80211"
+		echo "ctrl_interface=$STATE_DIR/hostapd"
+		echo "ssid=$AP_SSID"
+		echo "hw_mode=g"
+		echo "channel=6"
+		echo "ieee80211n=1"
+		echo "wmm_enabled=1"
+		echo "auth_algs=1"
+		echo "ignore_broadcast_ssid=0"
+		[ -n "$COUNTRY" ] && echo "country_code=$COUNTRY"
+		echo "wpa=2"
+		echo "wpa_key_mgmt=WPA-PSK"
+		echo "rsn_pairwise=CCMP"
+		echo "wpa_passphrase=$AP_PSK"
+	} > "$HOSTAPD_CONF"
+
+	ip link set "$IFACE" down 2>/dev/null
+	iw dev "$IFACE" set type __ap 2>/dev/null
+	ip addr flush dev "$IFACE" 2>/dev/null
+	ip addr add "$AP_IP/24" dev "$IFACE"
+	ip link set "$IFACE" up
+
+	hostapd -B -P "$STATE_DIR/hostapd.pid" "$HOSTAPD_CONF" >> "$STATE_DIR/hostapd.log" 2>&1
+	if [ $? -ne 0 ]; then
+		log "ERROR: hostapd failed to start, see $STATE_DIR/hostapd.log"
+		return 1
+	fi
+
+	{
+		echo "interface=$IFACE"
+		echo "bind-interfaces"
+		echo "port=0"
+		echo "dhcp-range=$AP_DHCP_START,$AP_DHCP_END,255.255.255.0,12h"
+		echo "dhcp-option=3,$AP_IP"
+		echo "dhcp-option=6,$AP_IP"
+		echo "dhcp-leasefile=$STATE_DIR/dnsmasq.leases"
+	} > "$DNSMASQ_CONF"
+
+	dnsmasq -x "$STATE_DIR/dnsmasq.pid" -C "$DNSMASQ_CONF" >> "$STATE_DIR/dnsmasq.log" 2>&1
+	if [ $? -ne 0 ]; then
+		log "ERROR: dnsmasq failed to start, see $STATE_DIR/dnsmasq.log"
+		return 1
+	fi
+
+	{
+		echo "SSID=$AP_SSID"
+		echo "PSK=$AP_PSK"
+		echo "IP=$AP_IP"
+	} > "$STATE_DIR/hotspot.txt"
+
+	log "hotspot started: SSID=$AP_SSID PSK=$AP_PSK IP=$AP_IP"
+	log "no wifi.conf on the boot partition, drop one there and reboot to join a network"
+	return 0
+}
+
+main() {
+	mkdir -p "$STATE_DIR"
+	stop_all
+
+	if ! wait_interface; then
+		log "ERROR: $IFACE did not show up, is the UWE5622 driver loaded?"
+		exit 1
+	fi
+
+	have_conf=0
+	if mount_boot; then
+		parse_conf && have_conf=1
+		umount "$BOOT_MNT" 2>/dev/null
+	fi
+
+	if [ "$have_conf" = "1" ] && start_station; then
+		echo "station" > "$STATE_DIR/mode"
+		exit 0
+	fi
+
+	[ "$have_conf" = "1" ] && log "station mode failed, falling back to hotspot"
+
+	if start_ap; then
+		echo "ap" > "$STATE_DIR/mode"
+		exit 0
+	fi
+
+	log "ERROR: neither station mode nor hotspot could be started"
+	exit 1
+}
+
+main "$@"
