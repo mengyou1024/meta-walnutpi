@@ -1,0 +1,12 @@
+[Unit]
+Description=Expand root filesystem to use the whole SD card
+ConditionPathExists=!/var/lib/walnutpi/rootfs-expanded
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/walnutpi-expand-rootfs
+
+[Install]
+WantedBy=multi-user.target
