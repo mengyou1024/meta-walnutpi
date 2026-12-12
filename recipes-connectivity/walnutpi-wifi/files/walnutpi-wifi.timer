@@ -2,8 +2,10 @@
 Description=Trigger WalnutPi WiFi setup after boot has finished
 
 [Timer]
-# 开机 5 秒后触发，不阻塞 multi-user.target / 登录
-OnBootSec=5s
+# 开机立刻触发（定时器属于 timers.target，此时 rootfs 已就绪），
+# 不阻塞 multi-user.target / 登录；服务自己 After=walnutpi-expand-rootfs.service
+# 保证首次启动的扩容操作先完成
+OnBootSec=0
 AccuracySec=1s
 Unit=walnutpi-wifi.service
 
