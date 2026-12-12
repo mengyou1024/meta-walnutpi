@@ -10,11 +10,24 @@ set -e
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-dev=/dev/mmcblk0
-part=2
 stamp=/var/lib/walnutpi/rootfs-expanded
 
 [ -e "$stamp" ] && exit 0
+
+# 根分区所在设备不能写死：板载 WiFi SDIO 会占用 mmc0，SD 卡可能是 mmcblk1。
+# 用 /proc/self/mountinfo 里的 major:minor 到 /sys/dev/block 反查真实设备。
+root_mm=$(awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo)
+part_dir=$(readlink -f "/sys/dev/block/${root_mm}" 2>/dev/null)
+part=$(cat "${part_dir}/partition" 2>/dev/null || true)
+dev="/dev/$(basename "$(dirname "$part_dir")")"
+partdev="/dev/$(basename "$part_dir")"
+
+if [ -z "$part" ] || [ ! -b "$dev" ] || [ ! -b "$partdev" ]; then
+	echo "walnutpi-expand-rootfs: cannot resolve root block device" >&2
+	exit 1
+fi
+
+echo "walnutpi-expand-rootfs: expanding ${partdev} on ${dev}"
 
 # 1. 把分区表里的最后一个分区扩到磁盘末尾（start 不变，size 填满）
 echo ", +" | sfdisk --force --no-reread -N "$part" "$dev"
@@ -23,7 +36,7 @@ echo ", +" | sfdisk --force --no-reread -N "$part" "$dev"
 partx -u "$dev"
 
 # 3. 在线扩展 ext4 文件系统
-resize2fs "${dev}p${part}"
+resize2fs "$partdev"
 
 mkdir -p "$(dirname "$stamp")"
 touch "$stamp"
