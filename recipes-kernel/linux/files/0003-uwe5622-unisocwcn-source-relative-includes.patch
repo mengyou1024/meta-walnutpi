@@ -1,0 +1,46 @@
+From: meta-walnutpi <meta-walnutpi@local>
+Subject: [PATCH] uwe5622: use source tree paths for unisocwcn include dirs
+
+The kernel is built with a separate output directory (O=<build dir>) here.
+Inside a subdirectory Makefile $(src) is a path relative to the source tree,
+so passing it to -I makes the compiler look for headers in the build
+directory and wcn_bus.c fails with
+"wcn_bus.h: No such file or directory".
+Resolve the include directories against $(srctree) instead, matching the
+fix already applied to the top level uwe5622/Makefile.
+
+Upstream-Status: Inappropriate [vendor-specific build integration]
+
+diff --git a/drivers/net/wireless/uwe5622/unisocwcn/Makefile b/drivers/net/wireless/uwe5622/unisocwcn/Makefile
+--- a/drivers/net/wireless/uwe5622/unisocwcn/Makefile
++++ b/drivers/net/wireless/uwe5622/unisocwcn/Makefile
+@@ -1,4 +1,6 @@
+ PWD := $(shell pwd)
++# O= 独立构建目录下 $(src) 是相对源码树的路径，-I 必须用源码树的绝对路径
++UNISOCWCN_SRC := $(srctree)/drivers/net/wireless/uwe5622/unisocwcn
+ CURFOLDER ?= $(pwd)
+ 
+ LD_CFLAGS += -D__linux__
+@@ -129,9 +131,10 @@ ccflags-y += -DCONFIG_WCN_BOOT
+ ccflags-y += -DCONFIG_WCN_UTILS
+ 
+ #### include path ######
+-ccflags-y += -I$(src)/include/
+-ccflags-y += -I$(src)/platform/
+-ccflags-y += -I$(src)/platform/rf/
++ccflags-y += -I$(UNISOCWCN_SRC)/
++ccflags-y += -I$(UNISOCWCN_SRC)/include/
++ccflags-y += -I$(UNISOCWCN_SRC)/platform/
++ccflags-y += -I$(UNISOCWCN_SRC)/platform/rf/
+ 
+ #### add cflag for Customer ######
+ ### ---------- Hisilicon start ---------- ###
+@@ -405,7 +408,7 @@ KDIR ?= $(ANDROID_PRODUCT_OUT)/obj/KERNEL_OBJ
+ ARCH ?= arm
+ CROSS_COMPILE ?= arm-histbv310-linux-
+ 
+-EXTRA_CFLAGS += -I$(src)/include -D__linux__
++EXTRA_CFLAGS += -I$(UNISOCWCN_SRC)/include -D__linux__
+ 
+ all: $(all_dependencies)
+ 
