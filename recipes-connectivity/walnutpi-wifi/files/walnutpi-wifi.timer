@@ -1,0 +1,11 @@
+[Unit]
+Description=Trigger WalnutPi WiFi setup after boot has finished
+
+[Timer]
+# 开机 5 秒后触发，不阻塞 multi-user.target / 登录
+OnBootSec=5s
+AccuracySec=1s
+Unit=walnutpi-wifi.service
+
+[Install]
+WantedBy=timers.target

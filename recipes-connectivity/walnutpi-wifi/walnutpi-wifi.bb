@@ -8,7 +8,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = " \
     file://walnutpi-wifi \
     file://walnutpi-wifi.service \
-    file://modules-load.conf \
+    file://walnutpi-wifi.timer \
     file://wifi.conf.example \
 "
 
@@ -16,7 +16,8 @@ S = "${UNPACKDIR}"
 
 inherit systemd deploy
 
-SYSTEMD_SERVICE:${PN} = "walnutpi-wifi.service"
+# 由定时器在开机后触发服务，module probe 再慢也不会阻塞登录
+SYSTEMD_SERVICE:${PN} = "walnutpi-wifi.timer"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
 RDEPENDS:${PN} = "wpa-supplicant wpa-supplicant-cli hostapd dnsmasq iw iproute2-ip"
@@ -27,9 +28,7 @@ do_install() {
 
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/walnutpi-wifi.service ${D}${systemd_system_unitdir}/
-
-    install -d ${D}${sysconfdir}/modules-load.d
-    install -m 0644 ${UNPACKDIR}/modules-load.conf ${D}${sysconfdir}/modules-load.d/walnutpi-wifi.conf
+    install -m 0644 ${UNPACKDIR}/walnutpi-wifi.timer ${D}${systemd_system_unitdir}/
 }
 
 # wifi.conf.example 随 IMAGE_BOOT_FILES 一起放到 FAT32 boot 分区
@@ -41,5 +40,5 @@ addtask deploy after do_install
 
 FILES:${PN} += " \
     ${systemd_system_unitdir}/walnutpi-wifi.service \
-    ${sysconfdir}/modules-load.d/walnutpi-wifi.conf \
+    ${systemd_system_unitdir}/walnutpi-wifi.timer \
 "

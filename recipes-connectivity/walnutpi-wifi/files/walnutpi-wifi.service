@@ -1,13 +1,10 @@
 [Unit]
 Description=WalnutPi WiFi auto connect (or start hotspot when unconfigured)
-After=systemd-modules-load.service walnutpi-expand-rootfs.service
-Wants=systemd-modules-load.service
+After=walnutpi-expand-rootfs.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/walnutpi-wifi
-TimeoutStartSec=180
-
-[Install]
-WantedBy=multi-user.target
+# UWE5622 的 probe 要下载固件并等芯片就绪，可能接近两分钟
+TimeoutStartSec=300

@@ -51,6 +51,16 @@ stop_all() {
 	killall wpa_supplicant hostapd 2>/dev/null
 }
 
+# 加载 UWE5622(SC2355) 驱动。
+# probe 要复位 SDIO、下载固件再等芯片就绪，耗时几十秒，所以放在服务里加载，
+# 不用 /etc/modules-load.d（那里会把整个开机流程一起拖住）。
+load_modules() {
+	modprobe uwe5622_bsp_sdio 2>/dev/null
+	modprobe sprdwl_ng 2>/dev/null
+	# vfat 默认 iocharset 是 iso8859-1，读 boot 分区需要
+	modprobe nls_iso8859_1 2>/dev/null
+}
+
 wait_interface() {
 	i=0
 	while [ "$i" -lt 60 ]; do
@@ -248,8 +258,10 @@ main() {
 	mkdir -p "$STATE_DIR"
 	stop_all
 
+	load_modules
+
 	if ! wait_interface; then
-		log "ERROR: $IFACE did not show up, is the UWE5622 driver loaded?"
+		log "ERROR: $IFACE did not show up, check the UWE5622 modules"
 		exit 1
 	fi
 
