@@ -17,10 +17,10 @@
 bootloader --ptable msdos
 
 # U-Boot SPL + U-Boot，写入 SD 卡 8 KiB 偏移处
-part u-boot --source rawcopy --sourceparams="file=u-boot-sunxi-with-spl.bin" --ondisk mmcblk --no-table --offset 8K
+part u-boot --source rawcopy --sourceparams="file=u-boot-sunxi-with-spl.bin" --ondisk mmcblk0 --no-table --offset 8K
 
 # FAT32 Boot Partition，从 1 MiB 开始
-part /boot --source bootimg-partition --ondisk mmcblk --fstype=vfat --label boot --active --align 1024 --size 256
+part /boot --source bootimg-partition --ondisk mmcblk0 --fstype=vfat --label boot --active --align 1024 --size 256 --no-fstab-update
 
 # EXT4 Root Filesystem
-part / --source rootfs --ondisk mmcblk --fstype=ext4 --label rootfs --align 1024
+part / --source rootfs --ondisk mmcblk0 --fstype=ext4 --label rootfs --align 1024
